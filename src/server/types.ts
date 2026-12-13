@@ -17,6 +17,8 @@ export interface AppOptions<Prefix extends string = "", Scope extends HookScope 
   as?: Scope;
   /** Treat `/a` and `/a/` as different paths. Off by default. */
   strictPath?: boolean;
+  strictRoutes?: boolean;
+  validateResponse?: boolean;
   /** Signed cookie configuration for `ctx.cookie`. */
   cookie?: CookieConfig;
 }
@@ -27,18 +29,42 @@ export type ListenOptions = Omit<Parameters<typeof Bun.serve>[0], "fetch" | "rou
 };
 
 export interface RouteSchema {
+  id?: string;
   body?: TSchema;
   query?: TSchema;
   params?: TSchema;
   headers?: TSchema;
-  /** Response schema, or one per status code. Used for typing. */
+  /** A single schema describes status 200. */
   response?: TSchema | { [status: number]: TSchema };
 }
+
+type StatusBodies<M> = {
+  [C in keyof M & number]: StatusResult<C, Static<M[C]>> | (C extends 200 ? Static<M[C]> : never);
+}[keyof M & number];
+
+type OutputBodies<M> = keyof M & number extends never
+  ? StatusBodies<{ 200: M }>
+  : "~t" extends keyof M
+    ? StatusBodies<{ 200: M }>
+    : StatusBodies<M>;
+
+export type RouteOutput<S> = S extends { response: infer M }
+  ? MaybePromise<
+      | Response
+      | ReadableStream
+      | Blob
+      | ArrayBuffer
+      | ArrayBufferView
+      | FormData
+      | URLSearchParams
+      | OutputBodies<M>
+    >
+  : unknown;
 
 type Hook<C> = (ctx: C) => unknown;
 
 /** Route schemas plus route-local hooks. */
-export type RouteOptions<S extends RouteSchema, C> = S & {
+export type RouteOptions<S extends RouteSchema, C> = { [K in keyof S]: S[K] } & {
   transform?: MaybeArray<Hook<C>>;
   beforeHandle?: MaybeArray<Hook<C>>;
   afterHandle?: MaybeArray<Hook<C & { response: unknown }>>;

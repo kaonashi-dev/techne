@@ -83,3 +83,13 @@ const _result: number = resources.value.database.query();
 // @ts-expect-error Resource types are inferred, not a token lookup returning any.
 void resources.value.missing;
 await resources.close();
+
+const output = { response: { 201: t.Object({ id: t.String() }) } };
+const saved = createApp().post("/", output, async () => status(201, { id: "ok" }));
+export type Saved = Assert<Equal<keyof (typeof saved)["~routes"]["/"]["post"]["response"], 201>>;
+// @ts-expect-error The body must match the declared status.
+createApp().post("/", output, async () => status(201, { id: 1 }));
+// @ts-expect-error A plain body implies 200, not 201.
+createApp().post("/", output, () => ({ id: "wrong status" }));
+// @ts-expect-error The single response schema describes a string.
+createApp().get("/", { response: t.String() }, () => 42);

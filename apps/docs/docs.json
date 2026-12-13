@@ -27,6 +27,7 @@
             "group": "Native architecture",
             "pages": [
               "native-composition",
+              "native-tools",
               "plugins/native-plugins",
               "native-performance",
               "native-migration"

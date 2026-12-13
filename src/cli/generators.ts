@@ -156,30 +156,80 @@ export const ${pascal}Schema = t.Object({
   );
 }
 
-export async function generateResource(name: string) {
+export async function generateResource(name: string, dryRun = false) {
   const { camel, pascal } = names(name);
-  const dir = path.join(process.cwd(), "src", "features", name);
-  await generateService(name, dir);
-  await write(
-    path.join(dir, `${name}.routes.ts`),
-    `import { createApp } from "@kaonashi-dev/techne";
-import type { ${pascal}Service } from "./${name}.service";
+  const dir = `src/features/${name}`;
+  const files = {
+    [`${dir}/${name}.service.ts`]: `type Item = { id: string; name: string };
 
-export function ${camel}Routes(service: ${pascal}Service) {
-  return createApp({ prefix: "/${name}" }).get("/", () => service.findAll());
+export function create${pascal}Service() {
+  const items = new Map<string, Item>();
+  return {
+    find: (id: string) => items.get(id),
+    create(name: string): Item {
+      if (!name.trim()) throw new Error("A name is required");
+      const item = { id: crypto.randomUUID(), name: name.trim() };
+      items.set(item.id, item);
+      return item;
+    },
+  };
 }
 `,
-  );
-  await write(
-    path.join(dir, `${name}.feature.ts`),
-    `import { create${pascal}Service } from "./${name}.service";
-import { ${camel}Routes } from "./${name}.routes";
+    [`${dir}/${name}.routes.ts`]: `import { createApp, problem, status, t } from "@kaonashi-dev/techne";
+import { create${pascal}Service } from "./${name}.service";
 
-export function ${camel}Feature() {
-  const service = create${pascal}Service();
-  return ${camel}Routes(service);
+const item = t.Object({ id: t.String(), name: t.String() });
+
+export function ${camel}Routes(service = create${pascal}Service()) {
+  return createApp({ prefix: "/${name}" })
+    .get(
+      "/:id",
+      { id: "${name}.show" },
+      ({ params }) => service.find(params.id) ?? problem(404, { detail: "Item not found" }),
+    )
+    .post(
+      "/",
+      {
+        id: "${name}.create",
+        body: t.Object({ name: t.String({ minLength: 1, pattern: "\\\\S" }) }),
+        response: { 201: item },
+      },
+      ({ body }) => status(201, service.create(body.name)),
+    );
 }
 `,
+    [`tests/${name}.test.ts`]: `import { expect, test } from "bun:test";
+import { createApp } from "@kaonashi-dev/techne";
+import { ${camel}Routes } from "../src/features/${name}/${name}.routes";
+
+test("${name}: create, read and validate", async () => {
+  const app = createApp({ validateResponse: true }).use(${camel}Routes());
+  const url = "http://localhost/${name}";
+  const post = (name: string) =>
+    app.handle(
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      }),
+    );
+  const result = await post("Ada");
+  expect(result.status).toBe(201);
+  const item = (await result.json()) as { id: string; name: string };
+  expect(await (await app.handle(new Request(url + "/" + item.id))).json()).toEqual(item);
+  expect((await app.handle(new Request(url + "/missing"))).status).toBe(404);
+  expect((await post(" ")).status).toBe(422);
+});
+`,
+  };
+  for (const file of Object.keys(files))
+    if (await Bun.file(file).exists()) throw new Error(`Already exists: ${file}`);
+  for (const [file, content] of Object.entries(files)) {
+    if (dryRun) console.log(`WOULD CREATE ${file}`);
+    else await write(file, content);
+  }
+  console.log(
+    `Mount in src/app.ts:\nimport { ${camel}Routes } from "./features/${name}/${name}.routes";\n.use(${camel}Routes())`,
   );
 }
 
@@ -216,7 +266,7 @@ export async function createProject(name: string) {
       lint: "techne lint",
       format: "bun fmt",
       "format:check": "bun fmt --check",
-      check: "bun run typecheck && bun run lint && bun run format:check",
+      check: "bun run typecheck && bun run format:check && techne doctor --strict",
     },
     dependencies: { "@kaonashi-dev/techne": "github:kaonashi-dev/techne" },
     devDependencies: {
@@ -251,6 +301,21 @@ ignorePatterns = ["dist/"]
   );
   await write(path.join(dir, ".gitignore"), "node_modules\ndist\ncoverage\n.env\n.DS_Store");
   await write(path.join(dir, ".env.example"), "PORT=3000\nHOST=0.0.0.0");
+  await write(
+    path.join(dir, "AGENTS.md"),
+    `# Application guide
+
+Start at src/app.ts. Run bunx techne routes, then bunx techne graph --focus <id>.
+Treat convention links as hints. Keep domain code independent of HTTP and pass dependencies explicitly.
+Use src/inspect.ts for offline composition and src/main.ts for resources and signals.
+Verify with bun test and bun run check. Run bun run lint on Bun canary.`,
+  );
+  await write(
+    path.join(dir, "src/inspect.ts"),
+    `import { buildApp } from "./app";
+
+export default { app: buildApp(), profile: "memory" };`,
+  );
   await write(
     path.join(dir, "src", "features", "greeting", "greeting.service.ts"),
     `export function createGreetingService(message: string) {
@@ -336,6 +401,8 @@ Run \`bun install\`, then \`bun run dev\`. Verify with \`bun test\` and \`bun ru
 
 Generate a feature with \`bunx techne g resource users\`, then import and mount it
 explicitly in \`src/app.ts\`.
+Inspect with \`bunx techne routes\`, \`bunx techne graph --focus users.create\`,
+and \`bunx techne openapi\`. Run \`bun run lint\` separately on canary.
 
 - \`bun run build\` produces a standalone binary at \`dist/app\` (no Bun required on the server).
 - \`bun run build:linux\` cross-compiles a Linux x64 binary.

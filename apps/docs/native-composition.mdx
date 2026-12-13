@@ -86,8 +86,10 @@ Register cleanup immediately after acquisition and before setup returns.
 - Every cleanup is attempted. Failures are preserved in `AggregateError`.
 - `await using` supports scoped jobs and tests.
 
-`app.stop()` stops a running server before it runs `cleanup` handlers. Handle-only
-tests and failed startup close resources explicitly. Worker entrypoints can use
+`app.stop()` stops the listener and attempts all cleanups, even without a listener.
+Repeated calls share one promise until the next `listen()`. Failures are collected
+in `AggregateError`. For resources acquired before composing the app, close their
+scope explicitly if composition fails. Worker entrypoints can use
 `createResources` with the same services, without an HTTP application.
 
 ## Integrations

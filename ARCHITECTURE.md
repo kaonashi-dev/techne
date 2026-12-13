@@ -157,10 +157,23 @@ The lifecycle contract is:
   preserves both failures and sets the setup failure as `cause`.
 - `await using resources = await createResources(...)` supports scoped tests and
   jobs. A long-running server owns resources until shutdown, not until boot returns.
-- `stop()` stops a listening server before running `cleanup` handlers. For handle-only
-  tests or a listen failure, explicitly close resources: there is no running
-  server to stop. Cleanup callbacks should not call their own resource scope's
-  `close()` recursively.
+- `stop()` stops the listener, if present, and runs registered cleanups even for
+  handle-only tests or a failed `listen()`. Calls share one promise per cycle.
+  Mounted apps are visited in reverse composition order, each cleanup stack in
+  reverse order; all errors are collected in `AggregateError`. Wait for shutdown
+  before listening again. A new listen cycle reuses cleanup registrations; rebuild
+  the app to reacquire disposed resources. Avoid recursive close calls.
+
+## Inspection boundary
+
+`walkRoutes` resolves mounting, prefixes and effective hooks for compilation and
+inspection. `strictRoutes` turns router collisions into startup errors. Explicit
+operation IDs are unique within an app. `validateResponse` compiles checks only
+for declared outputs, including child routes. Opaque responses and streams are
+passed through. Tools live outside the request path: `src/cli/graph.ts` reads an
+explicit project entry and emits versioned JSON, route listings and OpenAPI.
+Only the CLI examines module imports. A declared or conventional edge has a
+different provenance from a module dependency. See [the guide](./apps/docs/native-tools.mdx).
 
 Process signal policy and shutdown deadlines belong to the executable entrypoint.
 No library import installs signal handlers or changes global logging state.

@@ -16,6 +16,8 @@
     "../native-*.test.ts",
     "../resources.test.ts",
     "../../apps/native/src/**/*.ts",
-    "../../benchmarks/native.ts"
+    "../../benchmarks/native.ts",
+    "../../benchmarks/native-profile.ts",
+    "../../scripts/native-compare.ts"
   ]
 }

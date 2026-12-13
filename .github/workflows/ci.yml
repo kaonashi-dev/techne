@@ -48,6 +48,25 @@ jobs:
       - name: Native benchmark smoke
         run: bun run bench:native --quick
 
+      - name: Native socket and startup profile
+        run: |
+          mkdir -p bench
+          bun run benchmarks/native-profile.ts --quick > bench/native-profile.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-profile
+          path: bench/native-profile.json
+
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: bench/base
+
+      - name: Native medians vs PR base
+        run: bun run scripts/native-compare.ts bench/base
+
       - name: Bench smoke (quick matrix)
         run: bun run benchmarks/index.ts --quick --json > bench/current.json
 
@@ -56,6 +75,9 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      - name: Verify isolated Bun production install
+        run: bun run scripts/verify-native-package.ts
 
   binary:
     runs-on: ubuntu-latest

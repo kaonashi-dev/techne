@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { createMqDriver } from "./driver";
 import { Job } from "./job";
-import { Queue } from "./queue";
+import { Queue } from "./base-queue";
 import type { QueueDriver, WorkerOptions } from "./types";
 
 export type JobProcessor<T = unknown, R = unknown> = (job: Job<T, R>) => Promise<R> | R;

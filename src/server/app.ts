@@ -29,6 +29,7 @@ import type {
   PrefixRoutes,
   RouteEntry,
   RouteOptions,
+  RouteOutput,
   RoutesOf,
   RouteSchema,
   Server,
@@ -79,7 +80,7 @@ type Entry = { hook: Hook } | { child: App<any, any, any, any, any> };
 interface RouteDef {
   method: string;
   path: string;
-  options: RouteOptions<any, any> | undefined;
+  options: RouteOptions<RouteSchema, RuntimeContext> | undefined;
   handler: unknown;
 }
 
@@ -124,6 +125,8 @@ export class App<
   private readonly store: Record<string, unknown> = {};
   private compiled: Compiled | undefined;
   private compiledAt = -1;
+  private closing?: Promise<void>;
+  private stopping = false;
 
   constructor(options: AppOptions<Prefix, Scope> = {}) {
     this.config = options;
@@ -135,7 +138,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"get", JoinPath<Prefix, P>, {}, R>>;
-  get<const P extends string, const S extends RouteSchema, R>(
+  get<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -148,7 +151,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"post", JoinPath<Prefix, P>, {}, R>>;
-  post<const P extends string, const S extends RouteSchema, R>(
+  post<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -161,7 +164,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"put", JoinPath<Prefix, P>, {}, R>>;
-  put<const P extends string, const S extends RouteSchema, R>(
+  put<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -174,7 +177,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"patch", JoinPath<Prefix, P>, {}, R>>;
-  patch<const P extends string, const S extends RouteSchema, R>(
+  patch<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -187,7 +190,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"delete", JoinPath<Prefix, P>, {}, R>>;
-  delete<const P extends string, const S extends RouteSchema, R>(
+  delete<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -200,7 +203,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"options", JoinPath<Prefix, P>, {}, R>>;
-  options<const P extends string, const S extends RouteSchema, R>(
+  options<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -213,7 +216,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"head", JoinPath<Prefix, P>, {}, R>>;
-  head<const P extends string, const S extends RouteSchema, R>(
+  head<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -227,7 +230,7 @@ export class App<
     path: P,
     handler: R | ((ctx: Context<{}, Ctx, JoinPath<Prefix, P>>) => R),
   ): App<Prefix, Scope, Ctx, Exported, Routes & RouteEntry<"all", JoinPath<Prefix, P>, {}, R>>;
-  all<const P extends string, const S extends RouteSchema, R>(
+  all<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     path: P,
     options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>>,
     handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
@@ -237,17 +240,17 @@ export class App<
   }
 
   /** Registers a route for an arbitrary method. */
-  route(
+  route<const P extends string, const S extends RouteSchema, R extends RouteOutput<S>>(
     method: string,
-    path: string,
-    options: RouteOptions<any, any> | undefined,
-    handler: unknown,
+    path: P,
+    options: RouteOptions<S, Context<S, Ctx, JoinPath<Prefix, P>>> | undefined,
+    handler: R | ((ctx: Context<S, Ctx, JoinPath<Prefix, P>>) => R),
   ): this {
     return this.add(method.toUpperCase(), path, options ?? {}, handler, 3);
   }
 
   private add(method: string, path: string, a: unknown, b: unknown, arity: number): any {
-    const [options, handler] = arity >= 3 ? [a as RouteOptions<any, any>, b] : [undefined, a];
+    const [options, handler] = arity >= 3 ? [a as RouteDef["options"], b] : [undefined, a];
     this.routes.push({ method, path, options, handler });
     generation++;
     return this;
@@ -410,6 +413,9 @@ export class App<
 
   /** Starts a Bun server. Extra options pass through to `Bun.serve`. */
   listen(options: number | string | ListenOptions, callback?: (server: Server) => unknown): this {
+    if (this.server || this.stopping)
+      throw new Error("Application is already listening or stopping");
+    this.closing = undefined;
     const config: ListenOptions =
       typeof options === "object" ? options : { port: Number(options) || 0 };
     this.compile();
@@ -422,13 +428,31 @@ export class App<
   }
 
   /** Stops the server (if listening) and runs cleanups. */
-  async stop(closeActiveConnections = false): Promise<void> {
+  stop(closeActiveConnections = false): Promise<void> {
+    if (this.closing) return this.closing;
+    this.stopping = true;
     const server = this.server;
     this.server = null;
-    if (server) await server.stop(closeActiveConnections);
-    for (const app of collectApps(this).reverse()) {
-      for (let i = app.cleanups.length - 1; i >= 0; i--) await app.cleanups[i]!();
-    }
+    this.closing = Promise.resolve()
+      .then(async () => {
+        const failures: unknown[] = [];
+        const tasks = collectApps(this)
+          .flatMap((app) => app.cleanups)
+          .reverse();
+        if (server) tasks.unshift(() => server.stop(closeActiveConnections));
+        for (const task of tasks) {
+          try {
+            await task();
+          } catch (error) {
+            failures.push(error);
+          }
+        }
+        if (failures.length) throw new AggregateError(failures, "Application shutdown failed");
+      })
+      .finally(() => {
+        this.stopping = false;
+      });
+    return this.closing;
   }
 
   private serve(request: Request, server: Server | null): Response | Promise<Response> {
@@ -526,11 +550,18 @@ const emptyLists = (): HookLists => ({
   afterResponse: [],
 });
 
-function compileApp(root: App<any, any, any, any, any>): Compiled {
+type Root = Parameters<typeof collectApps>[0];
+
+function compileApp(root: Root): Compiled {
   const apps = collectApps(root);
-  const included = new Set(apps);
-  const cache = new Map<App<any, any, any, any, any>, LiftedHook[]>();
-  const router = new Router<CompiledRoute>(root.config.strictPath === true);
+  const router = new Router<CompiledRoute>(
+    root.config.strictPath === true,
+    root.config.strictRoutes
+      ? (method, path, first, next) => {
+          throw new Error(`Duplicate ${method} ${path}: ${first.origin} and ${next.origin}`);
+        }
+      : undefined,
+  );
 
   // Decorations are visible everywhere; the first registration wins. They
   // live on a per-root context prototype, so requests copy nothing.
@@ -549,12 +580,34 @@ function compileApp(root: App<any, any, any, any, any>): Compiled {
     }
   }
 
-  const visited = new Set<App<any, any, any, any, any>>();
+  const lists = walkRoutes(root, apps, (def, path, hooks, origin, validate) => {
+    router.add(def.method, path, compileRoute(def, path, hooks, origin, validate));
+  });
+  return new Compiled(router, lists, ContextClass, App.internals(root).store, root.config.cookie);
+}
+
+function walkRoutes(
+  root: Root,
+  apps: Root[],
+  register: (
+    def: RouteDef,
+    path: string,
+    hooks: HookLists,
+    origin: string,
+    validate: boolean,
+  ) => void,
+) {
+  const included = new Set(apps);
+  const cache = new Map<Root, LiftedHook[]>();
+  const visited = new Set<Root>();
+  const ids = new Set<string>();
+  const lists = split(effectiveHooks(root, included, cache).map((lifted) => lifted.hook));
   const visit = (
-    app: App<any, any, any, any, any>,
+    app: Root,
     chain: Hook[],
     prefix: string,
     parentOwn: LiftedHook[],
+    validate = false,
   ) => {
     visited.add(app);
     const own = effectiveHooks(app, included, cache);
@@ -565,20 +618,61 @@ function compileApp(root: App<any, any, any, any, any>): Compiled {
     const hooks = [...ancestors];
     for (const lifted of own) hooks.push(lifted.hook);
     const fullPrefix = joinPrefix(prefix, app.config.prefix);
-    for (const def of App.internals(app).routes) {
+    for (const [index, def] of App.internals(app).routes.entries()) {
       const path = joinPath(fullPrefix, def.path);
-      router.add(def.method, path, compileRoute(def, path, hooks));
+      const id: string | undefined = def.options?.id;
+      if (id !== undefined) {
+        if (!id.trim() || ids.has(id)) throw new Error(`Invalid or duplicate route id: ${id}`);
+        ids.add(id);
+      }
+      const origin =
+        id ?? `${app.config.name ?? `app ${visited.size}`} #${index + 1} (${def.path})`;
+      const local = routeHooks(def, hooks);
+      local.request = lists.request;
+      register(def, path, local, origin, validate || !!app.config.validateResponse);
     }
     for (const entry of App.internals(app).entries) {
       if ("child" in entry && included.has(entry.child) && !visited.has(entry.child)) {
-        visit(entry.child, ancestors, fullPrefix, own);
+        visit(entry.child, ancestors, fullPrefix, own, validate || !!app.config.validateResponse);
       }
     }
   };
   visit(root, [], "", []);
 
-  const lists = split(effectiveHooks(root, included, cache).map((lifted) => lifted.hook));
-  return new Compiled(router, lists, ContextClass, App.internals(root).store, root.config.cookie);
+  return lists;
+}
+
+export function inspectRoutes(app: AnyApp) {
+  const root = app as Root;
+  const diagnostics: string[] = [];
+  const router = new Router<string>(!!root.config.strictPath, (method, path, first, next) => {
+    diagnostics.push(`Duplicate ${method} ${path}: ${first} and ${next}`);
+  });
+  const routes: {
+    id: string;
+    method: string;
+    path: string;
+    schema: RouteSchema;
+    hooks: { phase: string; scope: HookScope }[];
+  }[] = [];
+  walkRoutes(root, collectApps(root), (def, path, hooks, origin) => {
+    const method = def.method;
+    path = router.normalize(path);
+    const before = diagnostics.length;
+    router.add(method, path, origin);
+    if (before !== diagnostics.length && !path.endsWith("?")) return;
+    const { id, params, query, headers, body, response }: RouteSchema = def.options ?? {};
+    routes.push({
+      id: id ?? `${method} ${path}`,
+      method,
+      path,
+      schema: { params, query, headers, body, response },
+      hooks: Object.entries(hooks).flatMap(([phase, list]) =>
+        list.map(({ scope }) => ({ phase, scope })),
+      ),
+    });
+  });
+  return { routes, diagnostics };
 }
 
 function joinPrefix(prefix: string, own: string | undefined): string {
@@ -661,7 +755,7 @@ export class RequestContext implements RuntimeContext {
   }
 
   get query(): Record<string, unknown> {
-    return (this._query ??= this._qi === -1 ? {} : parseQuery(this.request.url.slice(this._qi)));
+    return (this._query ??= parseQuery(this._qi === -1 ? "" : this.request.url.slice(this._qi)));
   }
   set query(value: Record<string, unknown>) {
     this._query = value;
@@ -707,6 +801,8 @@ const EMPTY_PARAMS: Record<string, string> = Object.freeze({}) as Record<string,
 type Check = (value: unknown) => unknown;
 
 interface CompiledRoute {
+  origin: string;
+  checkOutput?: (value: unknown, code: number) => void;
   path: string;
   method: string;
   /** The handler function, or `undefined` for a static value route. */
@@ -766,7 +862,7 @@ function isPlainObject(value: unknown): boolean {
   return proto === Object.prototype || proto === Array.prototype || proto === null;
 }
 
-function compileRoute(def: RouteDef, path: string, inherited: Hook[]): CompiledRoute {
+function routeHooks(def: RouteDef, inherited: Hook[]): HookLists {
   const options = def.options ?? {};
   const hooks = split(inherited);
   const local = (kind: HookKind, value: unknown) => {
@@ -782,13 +878,59 @@ function compileRoute(def: RouteDef, path: string, inherited: Hook[]): CompiledR
   local("mapResponse", options.mapResponse);
   local("error", options.error);
   local("afterResponse", options.afterResponse);
+  return hooks;
+}
+
+export function responseSchemas(
+  response: NonNullable<RouteSchema["response"]>,
+): Record<number, TSchema> {
+  const keys = Object.keys(response);
+  if (keys.length && keys.every((key) => /^\d{3}$/.test(key)))
+    return response as Record<number, TSchema>;
+  return { 200: response };
+}
+
+function compileOutput(response: NonNullable<RouteSchema["response"]>) {
+  const checks = new Map(
+    Object.entries(responseSchemas(response)).map(([code, schema]) => [
+      Number(code),
+      validator(schema),
+    ]),
+  );
+  return (value: unknown, code: number) => {
+    const check = checks.get(code);
+    if (!check && code >= 400) return;
+    if (
+      value instanceof ReadableStream ||
+      value instanceof Blob ||
+      value instanceof ArrayBuffer ||
+      ArrayBuffer.isView(value) ||
+      value instanceof FormData ||
+      value instanceof URLSearchParams
+    )
+      return;
+    if (!check?.Check(value)) throw new Error(`Response does not match schema for status ${code}`);
+  };
+}
+
+function compileRoute(
+  def: RouteDef,
+  path: string,
+  hooks: HookLists,
+  origin: string,
+  validate: boolean,
+): CompiledRoute {
+  const options = def.options ?? {};
+  const checkOutput = validate && options.response ? compileOutput(options.response) : undefined;
   const handler = typeof def.handler === "function" ? (def.handler as Fn) : undefined;
   let value = def.handler;
-  if (handler === undefined) {
+  if (handler === undefined && !checkOutput) {
     if (typeof value === "string") value = new Prebuilt(value, TEXT_TYPE);
     else if (isPlainObject(value)) value = new Prebuilt(JSON.stringify(value), JSON_TYPE);
   }
   return {
+    origin,
+    checkOutput,
     path,
     method: def.method,
     handler,
@@ -1062,7 +1204,7 @@ function parseBody(request: Request, type: string): Promise<unknown> {
 }
 
 function formToObject(form: FormData): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = Object.create(null);
   for (const key of new Set(form.keys())) {
     const values = form.getAll(key);
     out[key] = values.length === 1 ? values[0] : values;
@@ -1106,6 +1248,7 @@ export function toResponse(value: unknown, ctx: RequestContext): Response {
     value = value.response;
   }
   if (value instanceof Response) return withContextHeaders(value, ctx, headers);
+  if (ctx.error === undefined) ctx._route?.checkOutput?.(value, code);
 
   const plain = !hasKeys(headers) && ctx._cookies === undefined;
   let body: BodyInit | null;

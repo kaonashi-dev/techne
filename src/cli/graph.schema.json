@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Techne application graph v1",
+  "type": "object",
+  "required": ["version", "profile", "nodes", "edges", "diagnostics"],
+  "properties": {
+    "version": { "const": 1 },
+    "profile": { "type": "string" },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["route", "service", "adapter", "port", "file", "test", "job", "event"] },
+          "file": { "type": "string" },
+          "path": { "type": "string" },
+          "method": { "type": "string" },
+          "schema": { "type": "object" },
+          "hooks": { "type": "array", "items": { "type": "object", "required": ["phase", "scope"] } }
+        },
+        "if": { "properties": { "kind": { "const": "route" } } },
+        "then": { "required": ["path", "method", "schema", "hooks"] }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "kind", "source"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "kind": { "enum": ["calls", "uses", "tests", "implements", "publishes", "consumes", "imports"] },
+          "source": { "enum": ["declared", "convention", "build"] }
+        }
+      }
+    },
+    "diagnostics": { "type": "array", "items": { "type": "string" } }
+  }
+}
