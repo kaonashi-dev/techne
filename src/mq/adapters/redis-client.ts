@@ -21,6 +21,10 @@ function normalizeBlpopResult(value: unknown): string | null {
 }
 
 async function maybeQuit(client: unknown): Promise<void> {
+  if (client instanceof Bun.RedisClient) {
+    client.close();
+    return;
+  }
   if (client && typeof (client as { quit?: () => Promise<void> | void }).quit === "function") {
     await (client as { quit: () => Promise<void> | void }).quit();
   }
@@ -34,9 +38,7 @@ function createRawRedisClient(
     return (
       options.client ??
       options.clientFactory?.() ??
-      (Bun as typeof Bun & { redis?: (url: string) => unknown }).redis?.(
-        options.url || "redis://127.0.0.1:6379",
-      )
+      new Bun.RedisClient(options.url || "redis://127.0.0.1:6379")
     );
   }
 
@@ -44,11 +46,10 @@ function createRawRedisClient(
     options.subscriber ??
     options.subscriberFactory?.() ??
     (options.client &&
-      typeof (options.client as { duplicate?: () => unknown }).duplicate === "function" &&
-      (options.client as { duplicate: () => unknown }).duplicate()) ??
-    (Bun as typeof Bun & { redis?: (url: string) => unknown }).redis?.(
-      options.url || "redis://127.0.0.1:6379",
-    )
+    typeof (options.client as { duplicate?: () => unknown }).duplicate === "function"
+      ? (options.client as { duplicate: () => unknown }).duplicate()
+      : undefined) ??
+    new Bun.RedisClient(options.url || "redis://127.0.0.1:6379")
   );
 }
 

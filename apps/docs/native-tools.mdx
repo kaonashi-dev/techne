@@ -1,0 +1,126 @@
+---
+title: "Inspect, test and operate native apps"
+description: "From a generated endpoint to a versioned application graph and a standalone worker."
+---
+
+## Add and test an endpoint
+
+Run `bunx techne g resource users --dry-run` from a starter. Remove the flag to
+write `users.routes.ts`, `users.service.ts` and `tests/users.test.ts`. The generator
+checks all destinations first. Add the import and mount in `src/app.ts`:
+
+```ts
+import { usersRoutes } from "./features/users/users.routes";
+
+// Inside buildApp, keep any existing mounts in the chain.
+return createApp({ strictRoutes: true }).use(usersRoutes());
+```
+
+Run `bun test` and `bun run check`. Each service instance owns its in-memory
+map. The generated HTTP test exercises 201, read-back, 404 and 422 without a
+listener. Keep business rules in the service. Pass another implementation to
+`usersRoutes` to replace storage. For async services use an async handler:
+`async ({ body }) => status(201, await users.create(body.name))`.
+
+`response: User` describes 200. Use `response: { 201: User }` for creation.
+The typed handler must return a compatible value, synchronously or asynchronously.
+Enable `validateResponse: true` on a feature or at the root to check final mapped
+values before serialization. A mismatch produces 500. Undeclared error statuses
+such as a guard's 403 pass through. Native `Response`, binary data, streams and
+error-handler results bypass output checks. Project private fields out explicitly.
+
+## Inspect a trusted project
+
+The CLI executes a designated entry, never the server entry by default. Use a
+saved graph when reviewing untrusted projects. The starter includes this entry:
+
+```ts src/inspect.ts
+import { buildApp } from "./app";
+
+export default { app: buildApp(), profile: "memory" };
+```
+
+```sh
+bunx techne routes --json
+bunx techne graph --json > graph.json
+bunx techne graph --focus users.create
+bunx techne graph --impact users.service
+bunx techne graph --diff graph.json
+bunx techne openapi > openapi.json
+bunx techne doctor --strict
+```
+
+The graph uses `version: 1`, `profile`, `nodes`, `edges` and `diagnostics`.
+Its JSON Schema ships in `src/cli/graph.schema.json`. Set a route's `id` to
+keep its identity across path changes. The fallback is `METHOD /path`.
+`--focus` follows dependencies and direct incoming links; `--impact` walks
+backwards. `--diff` compares matching profiles and reports changes for review.
+For example, a new required field changes its operation node. `doctor --strict`
+fails on conflicts, unresolved edges and recognizable unmounted resources.
+
+An `imports` edge comes from Bun's build metadata. Generated service and test
+links marked `convention` are navigation hints, not proof of a call. Add explicit
+nodes and edges to the inspection export for application knowledge:
+
+```ts
+export default {
+  app: buildApp(),
+  profile: "memory",
+  nodes: [
+    { id: "users.service", kind: "service", file: "src/features/users/users.service.ts" },
+    { id: "users.repo", kind: "port" },
+  ],
+  edges: [
+    { from: "users.create", to: "users.service", kind: "calls" },
+    { from: "users.service", to: "users.repo", kind: "uses" },
+  ],
+};
+```
+
+OpenAPI 3.1 uses declared JSON contracts. Missing output schemas are reported as
+undeclared. Use explicit paths and verbs: optional parameters, wildcards and
+`ALL` cannot be expressed as one OpenAPI operation. The graph exports public
+schema constraints, including `const` and `enum`; keep secrets out of contracts.
+
+## Run the reference services
+
+From the repository root, set `USERS_DB=users.sqlite` when starting
+`bun apps/native/src/main.ts` to switch from memory to SQLite. The `/ops`
+subpath validates selected environment variables with `env(t.Object(...))`.
+`health(ready)` exposes `/healthz` and `/readyz` (503 if readiness fails).
+`accessLog(write)` records a request ID, method, route template, status, elapsed
+milliseconds and a valid-looking traceparent. Aggregate by route and status;
+never use request IDs as metric labels.
+
+```sh
+export ORDERS_DB=orders.sqlite
+export ORDERS_TOKEN=$(bun -e 'console.log(crypto.randomUUID())')
+bun apps/native/src/orders.ts --external-worker
+# In a second terminal, from the same directory:
+ORDERS_DB=orders.sqlite bun apps/native/src/worker.ts
+```
+
+`POST /orders` expects a bearer token, an `idempotency-key` header and a JSON
+body like `{"amount":25}`. Replaying the key with a different amount returns 409.
+`GET /orders?limit=10` uses `after` for cursor pagination. The example uses a
+single demo identity. Use `derive` to resolve the actor and `beforeHandle` to
+check permissions. The service sees neither cookies nor HTTP context.
+
+Omit `--external-worker` to run delivery in the HTTP process. Both modes share
+the same service, ordered SQLite migrations and transactional outbox. Receipts
+and acknowledgements commit together in the same database. For external effects,
+use an idempotent downstream consumer. Inspect the two profiles from `apps/native`:
+
+```sh
+bun ../../src/cli/index.ts graph --entry src/orders.inspect.ts
+bun ../../src/cli/index.ts graph --entry src/orders.inspect.ts --external-worker
+```
+
+For independent background jobs use `Queue` and `Worker` from
+`@kaonashi-dev/techne/jobs`. Pass the same queue instance to a worker for the
+in-memory driver. Configure a shared Redis connection for separate processes.
+Set `attempts` and `backoff` on dispatch. Close the worker before the queue.
+
+`apps/native/src/web.ts` demonstrates signed cookies, origin checks, CSRF,
+per-session form limits and streamed downloads. Its 60-second cache and limits
+are process-local. Use a shared store when scaling to multiple instances.

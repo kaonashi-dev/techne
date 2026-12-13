@@ -86,7 +86,14 @@ export async function runNativeBench(): Promise<ScenarioResult[]> {
     // Validate parity before timing; otherwise a fast error response can win.
     const responses = await Promise.all(apps.map(({ app }) => app.handle(request.make())));
     const payloads = await Promise.all(responses.map((response) => response.text()));
-    if (responses.some((response) => response.status !== 200) || payloads[0] !== payloads[1]) {
+    if (
+      responses.some(
+        (response) =>
+          response.status !== 200 ||
+          response.headers.get("content-type")?.split(";")[0] !== "application/json",
+      ) ||
+      payloads[0] !== payloads[1]
+    ) {
       throw new Error(`Response mismatch in ${request.label}`);
     }
     // Alternate order to reduce systematic first-run bias.

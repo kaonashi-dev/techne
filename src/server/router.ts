@@ -31,7 +31,10 @@ export class Router<T> {
   private readonly statics = new Map<string, Map<string, T>>();
   private readonly tries = new Map<string, Node<T>>();
 
-  constructor(private readonly strict: boolean) {}
+  constructor(
+    private readonly strict: boolean,
+    private readonly duplicate?: (method: string, path: string, first: T, next: T) => void,
+  ) {}
 
   normalize(path: string): string {
     if (!path.startsWith("/")) path = `/${path}`;
@@ -51,6 +54,7 @@ export class Router<T> {
       let table = this.statics.get(method);
       if (!table) this.statics.set(method, (table = new Map()));
       if (!table.has(path)) table.set(path, value);
+      else this.duplicate?.(method, path, table.get(path)!, value);
       return;
     }
     let current = this.tries.get(method);
@@ -60,7 +64,8 @@ export class Router<T> {
       const segment = segments[i]!;
       if (segment === "*") {
         if (i !== segments.length - 1) throw new Error(`Wildcard must be last: ${path}`);
-        current.wildcard ??= value;
+        if (current.wildcard !== undefined) this.duplicate?.(method, path, current.wildcard, value);
+        else current.wildcard = value;
         return;
       }
       if (segment.startsWith(":")) {
@@ -79,7 +84,8 @@ export class Router<T> {
         current = next;
       }
     }
-    current.value ??= value;
+    if (current.value !== undefined) this.duplicate?.(method, path, current.value, value);
+    else current.value = value;
   }
 
   /**
@@ -146,7 +152,7 @@ function walk<T>(
 
 /** Parses a query string. Repeated keys become arrays; `+` decodes to a space. */
 export function parseQuery(search: string): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {};
+  const out: Record<string, string | string[]> = Object.create(null);
   if (!search) return out;
   let start = 0;
   const end = search.indexOf("#") === -1 ? search.length : search.indexOf("#");

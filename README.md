@@ -109,7 +109,28 @@ bun run check
 bunx techne g resource users
 ```
 
-Mount generated features explicitly in `app.ts`. See the runnable reference in
+Mount generated features in `src/app.ts` using the printed import and `.use(usersRoutes())`.
+Add `--dry-run` to preview files. Lint separately with Bun canary.
+
+```sh
+bunx techne routes
+bunx techne graph --focus users.create
+bunx techne graph --json > graph.json
+bunx techne openapi > openapi.json
+bunx techne doctor --strict
+```
+
+These commands load `src/inspect.ts`, which exports `default { app: buildApp() }`.
+Use an offline composition with no listeners or credentials. Only execute trusted
+project code. See [the graph and production guide](./apps/docs/native-tools.mdx)
+and the [JSON format](./src/cli/graph.schema.json).
+
+`createApp({ strictRoutes: true, validateResponse: true })` rejects conflicting
+routes and checks final values against declared output schemas. Both are opt-in.
+A single schema describes HTTP 200; `{ 201: User }` requires `status(201, user)`.
+Wrong output is a server error (500); invalid input is 422.
+
+See the runnable reference in
 [`apps/native/`](./apps/native/) and the [architecture guide](./ARCHITECTURE.md).
 
 ## Build a single binary
@@ -176,6 +197,8 @@ existing project or remove the Docker `HEALTHCHECK` line).
 | `@kaonashi-dev/techne` | `createApp`, `App`, `createResources`, `t`, `status`, `problem`, `ValidationError` |
 | `@kaonashi-dev/techne/server` | HTTP core internals: `StatusMap`, `HttpError`, `NotFoundError`, `ParseError`, `problemResponse`, … |
 | `@kaonashi-dev/techne/http` | Independent outgoing HTTP client |
+| `@kaonashi-dev/techne/ops` | Typed `env`, `health` and structured `accessLog` plugins |
+| `@kaonashi-dev/techne/jobs` | `Queue`, `Worker` and `Job` without the legacy dispatch registry |
 | `@kaonashi-dev/techne/legacy` | Decorator runtime: `TechneFactory`, container and legacy bootstrap |
 | `@kaonashi-dev/techne/core` | Compatibility alias for the legacy runtime |
 

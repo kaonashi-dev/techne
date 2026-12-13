@@ -17,6 +17,8 @@ bun install --frozen-lockfile
 bun run bench:native
 bun run bench:native --quick
 bun run bench:native --json
+bun run benchmarks/native-profile.ts --quick
+bun run scripts/native-compare.ts /path/to/base/checkout --full
 ```
 
 `benchmarks/native.ts` serves the same routes from a Techne native app and from a
@@ -31,6 +33,14 @@ Run multiple full trials on the same machine for comparisons; short samples are
 smoke checks, and small differences can be JIT/GC noise. There is no promised
 speedup percentage. Socket throughput, cold import time and memory need their own
 measurements with a representative application.
+
+The profile reports composition plus first dispatch at 10, 100 and 1,000 routes,
+sync `app.fetch` percentiles, RSS and `app.handle` versus loopback socket runs.
+It checks status, media type and body parity for async JSON, denied guards and
+invalid input with output validation enabled and disabled. PR CI records this
+profile and compares five alternating quick runs against the base checkout.
+Median throughput or p95 regressions over 10% are advisory. Repeat in full mode
+on the same machine before drawing conclusions.
 
 The older benchmark matrix measures the decorator runtime; those numbers are
 not results for the new root API. Native correctness, plugin isolation and route

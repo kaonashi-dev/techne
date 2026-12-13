@@ -13,6 +13,16 @@
       "bun": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./ops": {
+      "types": "./dist/types/ops/index.d.ts",
+      "bun": "./src/ops/index.ts",
+      "import": "./src/ops/index.ts"
+    },
+    "./jobs": {
+      "types": "./dist/types/jobs/index.d.ts",
+      "bun": "./src/jobs/index.ts",
+      "import": "./src/jobs/index.ts"
+    },
     "./server": {
       "aot": "./src/server/index.ts",
       "bun": "./src/server/index.ts",
@@ -178,8 +188,7 @@
     "@opentelemetry/sdk-trace-base": ">=2.0.0",
     "@opentelemetry/sdk-trace-node": ">=2.0.0",
     "@opentelemetry/semantic-conventions": ">=1.30.0",
-    "@prisma/client": ">=5",
-    "typescript": ">=7"
+    "@prisma/client": ">=5"
   },
   "peerDependenciesMeta": {
     "@opentelemetry/api": {

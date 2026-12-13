@@ -49,7 +49,18 @@ describe("CLI project generator", () => {
     );
 
     process.chdir(projectDir);
+    await generateResource("user-profiles", true);
     await generateResource("user-profiles");
+    await expect(generateResource("user-profiles")).rejects.toThrow("Already exists");
+    const appFile = Bun.file("src/app.ts");
+    await Bun.write(
+      "src/app.ts",
+      `import { userProfilesRoutes } from "./features/user-profiles/user-profiles.routes";\n` +
+        (await appFile.text()).replace(
+          ".use(greetingRoutes(greeting));",
+          ".use(greetingRoutes(greeting))\n    .use(userProfilesRoutes());",
+        ),
+    );
     for (const generate of [
       generateFeature,
       generateRoutes,
@@ -76,7 +87,11 @@ describe("CLI project generator", () => {
       [process.execPath, "fmt", "--check", "--no-script"],
       ...(nativeLint ? [[process.execPath, cli, "lint"]] : []),
       [process.execPath, cli, "build", "--target=bun", "--out", "dist/app.bun"],
-      [process.execPath, cli, "doctor"],
+      [process.execPath, cli, "build", "--out", "dist/app"],
+      [process.execPath, cli, "doctor", "--strict"],
+      [process.execPath, cli, "routes", "--json"],
+      [process.execPath, cli, "graph", "--focus", "user-profiles.create"],
+      [process.execPath, cli, "openapi"],
     ]) {
       const child = Bun.spawn(command, { cwd: projectDir, stdout: "pipe", stderr: "pipe" });
       const [exitCode, stdout, stderr] = await Promise.all([
@@ -88,6 +103,14 @@ describe("CLI project generator", () => {
         exitCode: 0,
         output: "",
       });
+      if (command[2] === "graph") {
+        expect(JSON.parse(stdout).nodes.map((n: { id: string }) => n.id)).toContain(
+          "user-profiles.service",
+        );
+        expect(stdout).toContain("tests/user-profiles.test.ts");
+      }
+      if (command[2] === "openapi")
+        expect(JSON.parse(stdout).paths["/user-profiles"].post.responses[201]).toBeDefined();
     }
   }, 60_000);
 

@@ -8,6 +8,7 @@ export function usersRoutes(users: UsersService) {
     .get(
       "/:id",
       {
+        id: "users.show",
         params: t.Object({ id: t.String({ minLength: 1 }) }),
       },
       ({ params }) =>
@@ -21,6 +22,7 @@ export function usersRoutes(users: UsersService) {
       "/",
       {
         body: t.Object({ name: t.String({ minLength: 1, pattern: "\\S" }) }),
+        id: "users.create",
         response: { 201: UserSchema },
       },
       ({ body }) => status(201, users.create(body.name)),

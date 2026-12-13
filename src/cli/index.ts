@@ -172,7 +172,10 @@ async function doctor() {
   console.log(`${ANSI.dim}Techne doctor${ANSI.reset}\n`);
 
   // Bun version
-  ok(`Bun ${Bun.version}`);
+  if (Bun.semver.order(Bun.version, DEFAULT_BUN_VERSION) < 0) {
+    fail(`Bun ${Bun.version}: upgrade to ${DEFAULT_BUN_VERSION} or later`);
+    hasError = true;
+  } else ok(`Bun ${Bun.version}`);
 
   // tsconfig.json
   const tsconfigPath = path.join(process.cwd(), "tsconfig.json");
@@ -224,6 +227,13 @@ async function doctor() {
     warn(`.env.example not found`);
   }
 
+  if (await exists("src/inspect.ts")) {
+    const { loadGraph, operations } = await import("./graph");
+    const graph = await loadGraph();
+    for (const issue of graph.diagnostics) warn(issue);
+    if (flag("--strict") && graph.diagnostics.length) hasError = true;
+    ok(`src/inspect.ts exports an app with ${operations(graph).length} routes`);
+  }
   process.exit(hasError ? 1 : 0);
 }
 
@@ -240,7 +250,10 @@ Usage:
   techne build|b [entry] --target <bun|node|browser> [--out <file>] [--minify]  (JS bundle)
   techne build|b [entry] --aot [--trim] [--explain[=json]] [--out <file>]  (AOT binary; Bun 1.5/canary)
   techne deploy --target docker [--mode binary|bundle|aot] [--out Dockerfile] [--port N] [--bun-version V] [--dry-run] [--force]
-  techne doctor
+  techne doctor [--strict]
+  techne routes [--json] [--entry src/inspect.ts]
+  techne graph [--json] [--focus <id> | --impact <id> | --diff <graph.json>] [--entry <file>]
+  techne openapi [--entry src/inspect.ts]
   techne lint [bun lint flags]                                                (native bun lint; needs Bun canary)
   techne run <command> [args...]
   techne list
@@ -250,7 +263,7 @@ Available generators:
   feature         (native app plugin factory)
   routes          (typed HTTP boundary)
   service
-  resource
+  resource [--dry-run]
   middleware
   guard
   filter
@@ -440,6 +453,27 @@ async function main() {
     await runTests(pattern, watch, coverage);
   } else if (command === "doctor") {
     await doctor();
+  } else if (command === "routes" || command === "graph" || command === "openapi") {
+    const { loadGraph, operations, focus, diff, openapi } = await import("./graph");
+    const graph = await loadGraph(flagValue("--entry"));
+    const id = flagValue("--focus") ?? flagValue("--impact");
+    const view = id ? focus(graph, id, flagValue("--impact") !== undefined) : graph;
+    const baseline = flagValue("--diff");
+    for (const issue of graph.diagnostics) console.error(issue);
+    if (command === "routes" && !flag("--json")) {
+      for (const route of operations(view))
+        console.log(`${route.method.padEnd(8)} ${route.path}  ${route.id}`);
+    } else {
+      const result =
+        command === "routes"
+          ? operations(view)
+          : command === "openapi"
+            ? openapi(view)
+            : baseline
+              ? diff(await Bun.file(baseline).json(), view)
+              : view;
+      console.log(JSON.stringify(result, null, 2));
+    }
   } else if (command === "lint") {
     process.exit(await runLint(args.slice(1)));
   } else if (command === "deploy") {
@@ -500,7 +534,7 @@ async function main() {
         await generateService(name);
         break;
       case "resource":
-        await generateResource(name);
+        await generateResource(name, flag("--dry-run"));
         break;
       case "middleware":
         await generateMiddleware(name);
